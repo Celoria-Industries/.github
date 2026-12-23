@@ -2,6 +2,13 @@ name: Dependabot Auto-Merge
 
 on:
   workflow_call:
+    inputs:
+      auto-merge-security-major:
+        type: boolean
+        default: false
+    secrets:
+      DEPENDABOT_ALERTS_APP_PRIVATE_KEY:
+        required: false
   # Use trusted base-branch code and a write-capable token for Dependabot events.
   pull_request_target:
     types:
@@ -32,6 +39,52 @@ jobs:
         shell: bash
         run: |
           gh pr merge --auto --squash "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create security alert reader token
+        if: inputs.auto-merge-security-major && steps.metadata.outputs.update-type == 'version-update:semver-major'
+        id: alert-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.DEPENDABOT_ALERTS_APP_ID }}
+          private-key: ${{ secrets.DEPENDABOT_ALERTS_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: read
+          permission-vulnerability-alerts: read
+
+      - name: Check security update association
+        if: inputs.auto-merge-security-major && steps.metadata.outputs.update-type == 'version-update:semver-major'
+        id: security
+        shell: bash
+        env:
+          GH_TOKEN: ${{ steps.alert-token.outputs.token }}
+          REPOSITORY_OWNER: ${{ github.repository_owner }}
+          REPOSITORY_NAME: ${{ github.event.repository.name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          # GraphQL variables are expanded by GitHub, not the shell.
+          # shellcheck disable=SC2016
+          security_update=$(gh api graphql --paginate \
+            -f query='query($owner: String!, $repo: String!, $endCursor: String) {
+              repository(owner: $owner, name: $repo) {
+                vulnerabilityAlerts(first: 100, states: OPEN, after: $endCursor) {
+                  nodes { dependabotUpdate { pullRequest { number } } }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }' \
+            -f owner="$REPOSITORY_OWNER" -f repo="$REPOSITORY_NAME" \
+            --jq '.data.repository.vulnerabilityAlerts.nodes[] | .dependabotUpdate.pullRequest.number // empty' \
+            | jq -s --argjson pr "$PR_NUMBER" 'any(.[]; . == $pr)')
+          echo "security-update=$security_update" >> "$GITHUB_OUTPUT"
+
+      - name: Enable auto-merge for major security updates
+        if: steps.security.outputs.security-update == 'true'
+        shell: bash
+        run: gh pr merge --auto --squash "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
