@@ -155,11 +155,22 @@ Workload repositories should invoke the workflow with `secrets: inherit`.
   Dependabot-author guard and grant `contents: write` and
   `pull-requests: write`. The reusable job never checks out or executes
   pull-request code; callers must not add steps that execute pull-request
-  code with these permissions. No additional secrets or inputs are required.
+  code with these permissions. Callers may opt into major security updates with
+  `auto-merge-security-major: true` and `secrets: inherit`. Configure the
+  `DEPENDABOT_ALERTS_APP_ID` Actions variable and the
+  `DEPENDABOT_ALERTS_APP_PRIVATE_KEY` Actions secret in each caller, or make
+  organization-level values available to it. Install that GitHub App on the
+  caller repository with read-only Contents, Pull requests and Dependabot
+  alerts permissions. The workflow enables auto-merge only when an open alert
+  links to that exact Dependabot PR. Missing credentials or lookup failures
+  fail the job rather than merging; ordinary major updates remain unmerged.
+  Merge the shared workflow change before enabling the input in callers.
+  Without the input, no additional secrets are required.
   Enable repository auto-merge, allow squash merging, and require the appropriate
   CI checks on the target branch first; otherwise a pull request could merge
   without waiting for CI. Existing pull requests must be reopened or updated
-  to trigger the caller.
+  to trigger the caller. A separate failing audit or other required check can
+  still block a security PR and requires attention.
 - The ECR workflow replaces the old GHCR-based interface: migrate existing callers to the new inputs and provision cache repositories and OIDC permissions before switching them to `@main`. Older callers pinned to a different ref are unaffected until updated.
 - Legacy staging promotion remains disabled. A separate foundation-only saved-plan apply workflow requires explicit human main dispatch, current signed evidence, one-time ledger consumption and protected-environment opt-ins; trust/provisioning and activation remain manual. See the [staging promotion runbook](standards/staging-promotion.md) for prerequisites and remaining blockers.
 - Container conventions, including the `/-/livez`, `/-/readyz`, `/-/healthz` and `/-/metricsz` probe standard, live in [`standards/containers.md`](standards/containers.md).
