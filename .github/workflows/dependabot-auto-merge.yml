@@ -46,7 +46,7 @@ jobs:
       - name: Create security alert reader token
         if: inputs.auto-merge-security-major && steps.metadata.outputs.update-type == 'version-update:semver-major'
         id: alert-token
-        uses: actions/create-github-app-token@v2
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ vars.DEPENDABOT_ALERTS_APP_ID }}
           private-key: ${{ secrets.DEPENDABOT_ALERTS_APP_PRIVATE_KEY }}
